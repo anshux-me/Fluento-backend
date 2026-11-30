@@ -1,32 +1,33 @@
 """
-TTS service for text-to-speech using gTTS (Google Text-to-Speech).
-Generates audio files for words in the spelling game.
+TTS service for text-to-speech.
+Legacy service: gTTS is imported lazily only if installed,
+allowing modern Groq cloud execution without local model dependencies.
 """
 
 import hashlib
 from pathlib import Path
 from typing import Optional
-from gtts import gTTS
 
 from app.config import settings
 
 
 class TTSService:
-    """Service for text-to-speech using gTTS (Google Text-to-Speech)."""
+    """Service for text-to-speech using gTTS (Google Text-to-Speech) as legacy fallback."""
     
     def __init__(self):
-        self._loaded = True
+        self._loaded = False
         self.language = "en"  # English
         self.tld = "com"  # Use .com for US accent
-        # Alternative TLDs for different accents:
-        # "co.uk" - British English
-        # "com.au" - Australian English
-        # "co.in" - Indian English
     
     def load_model(self):
-        """No model loading needed for gTTS."""
-        print("TTS service ready (using gTTS)")
-        self._loaded = True
+        """Check if gTTS is available for legacy fallback."""
+        try:
+            import gtts
+            self._loaded = True
+            print("Legacy TTS service ready (using gTTS)")
+        except ImportError:
+            self._loaded = False
+            print("Notice: gTTS is not installed. Using cloud Groq TTS exclusively.")
     
     def _get_cache_path(self, word: str) -> Path:
         """Get the cache file path for a word."""
@@ -62,6 +63,7 @@ class TTSService:
                 pass
         
         try:
+            from gtts import gTTS
             # Generate speech using gTTS
             tts = gTTS(text=word, lang=self.language, tld=self.tld, slow=False)
             tts.save(str(cache_path))

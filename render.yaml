@@ -5,7 +5,7 @@ services:
   - type: web
     name: fluento-backend
     runtime: docker
-    plan: standard  # Requires at least 2GB RAM for ML models
+    plan: starter  # Lean memory footprint using cloud Groq API (no 2GB requirement)
     
     # Docker settings
     dockerfilePath: ./Dockerfile
@@ -15,8 +15,14 @@ services:
     envVars:
       - key: DEBUG
         value: "false"
-      - key: WHISPER_MODEL
-        value: "tiny.en"  # Use .en for English-only (faster and smaller)
+      - key: GROQ_API_KEY
+        sync: false  # Set in Render dashboard
+      - key: GROQ_STT_MODEL
+        value: "whisper-large-v3-turbo"
+      - key: GROQ_TTS_MODEL
+        value: "canopylabs/orpheus-v1-english"
+      - key: GROQ_TTS_VOICE
+        value: "en-US-Standard-A"
       - key: DATA_DIR
         value: "/app/data"
       # CORS - Add your Vercel frontend URL here
@@ -25,12 +31,6 @@ services:
       # Firebase credentials as JSON string (paste entire firebase-credentials.json content)
       - key: FIREBASE_CREDENTIALS_JSON
         sync: false  # Set manually in dashboard for security
-    
-    # Persistent disk for models and audio cache
-    disk:
-      name: fluento-data
-      mountPath: /app/data
-      sizeGB: 10
     
     # Health check
     healthCheckPath: /health

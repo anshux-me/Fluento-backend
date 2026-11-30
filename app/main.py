@@ -17,7 +17,9 @@ from app.database import init_firebase
 from app.services.word_service import word_service
 from app.services.whisper_service import whisper_service
 from app.services.tts_service import tts_service
-from app.routers import words, pronunciation, spelling, users
+from app.services.groq_client import close_groq_client
+from app.services.groq_tts import groq_tts_service
+from app.routers import words, pronunciation, spelling, users, audio
 
 
 @asynccontextmanager
@@ -60,6 +62,8 @@ async def lifespan(app: FastAPI):
     
     # Cleanup on shutdown
     print("Shutting down Fluento Backend...")
+    await close_groq_client()
+    await groq_tts_service.close()
 
 
 # Create FastAPI app
@@ -84,6 +88,7 @@ app.include_router(words.router)
 app.include_router(pronunciation.router)
 app.include_router(spelling.router)
 app.include_router(users.router)
+app.include_router(audio.router)
 
 
 @app.get("/")

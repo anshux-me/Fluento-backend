@@ -80,6 +80,9 @@ class UpdateStatsRequest(BaseModel):
     """Request schema for updating user stats."""
     xp_earned: int = Field(ge=0, le=100)
     mode: str = Field(pattern="^(pronunciation|spelling)$")
+    word: Optional[str] = None
+    difficulty: Optional[str] = None
+    attempt_id: Optional[str] = None
 
 
 class UpdateStatsResponse(BaseModel):
@@ -89,6 +92,7 @@ class UpdateStatsResponse(BaseModel):
     streak: int
     xp_earned: int
     badges: List[dict]
+    distinct_words_today: Optional[int] = None
 
 
 # ============== Auth Schemas ==============

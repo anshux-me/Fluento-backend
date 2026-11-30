@@ -1,9 +1,9 @@
 """
 Whisper service for speech-to-text transcription.
-Uses Faster Whisper for optimized CPU inference.
+Legacy service: Faster Whisper is imported lazily only if explicitly requested,
+allowing modern Groq cloud execution without local model dependencies.
 """
 
-from faster_whisper import WhisperModel
 import tempfile
 import os
 from pathlib import Path
@@ -20,10 +20,17 @@ class WhisperService:
         self._loaded = False
     
     def load_model(self):
-        """Load the Faster Whisper model into memory."""
+        """Load the Faster Whisper model into memory if faster-whisper is installed."""
         if self._loaded:
             return
         
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError:
+            print("Notice: faster_whisper is not installed. Using cloud Groq STT exclusively.")
+            self._loaded = False
+            return
+            
         model_size = settings.WHISPER_MODEL
         print(f"Loading Faster Whisper model: {model_size}")
         

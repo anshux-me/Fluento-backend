@@ -125,8 +125,22 @@ def get_or_create_user(firebase_uid: str, email: str, display_name: str = None) 
     return create_user(firebase_uid, email, display_name)
 
 
-def update_user_stats(firebase_uid: str, xp_earned: int, mode: str) -> dict:
-    """Update user stats after a practice session."""
+def update_user_stats(
+    firebase_uid: str,
+    xp_earned: int,
+    mode: str,
+    word: Optional[str] = None,
+    difficulty: Optional[str] = None,
+    attempt_id: Optional[str] = None
+) -> dict:
+    """
+    Update user stats after a practice session.
+    Enforces product constraints:
+    - Daily streak requires >= 10 distinct words practiced combined across modes.
+    - Repeating the same word does not increase distinct-word count.
+    - Attempt idempotency: duplicate attempt_id does not award XP or increment counts twice.
+    - Level formula: floor(total_xp / 500) + 1.
+    """
     db = get_db()
     if db is None:
         return {"error": "Database not available"}
@@ -139,66 +153,114 @@ def update_user_stats(firebase_uid: str, xp_earned: int, mode: str) -> dict:
     
     user_data = user_doc.to_dict()
     stats = user_data.get("stats", {})
+    processed_attempts = user_data.get("processed_attempts", [])
+    
+    # 1. Idempotency Check
+    if attempt_id and attempt_id in processed_attempts:
+        return {
+            "total_xp": stats.get("total_xp", 0),
+            "level": stats.get("level", 1),
+            "streak": stats.get("streak", 0),
+            "badges": user_data.get("badges", []),
+            "xp_earned": 0,
+            "distinct_words_today": len(stats.get("today_distinct_words", [])),
+            "message": "Attempt already processed"
+        }
     
     now = datetime.now(timezone.utc)
-    today = now.date()
+    today_str = now.strftime("%Y-%m-%d")
     
-    # Update XP and level
-    new_total_xp = stats.get("total_xp", 0) + xp_earned
+    # 2. Daily Distinct Words Tracking
+    last_practice_date_str = stats.get("last_practice_date_str")
+    today_distinct_words = stats.get("today_distinct_words", [])
+    
+    # Reset today's distinct words if this is a new calendar day
+    if last_practice_date_str != today_str:
+        today_distinct_words = []
+    
+    word_normalized = word.lower().strip() if word else None
+    is_new_word_today = False
+    if word_normalized and word_normalized not in today_distinct_words:
+        today_distinct_words.append(word_normalized)
+        is_new_word_today = True
+
+    # 3. Calculate XP to award based on difficulty or explicit amount
+    # If difficulty is provided (Easy: 10, Medium: 20, Hard: 30)
+    actual_xp = xp_earned
+    if difficulty:
+        diff_lower = difficulty.lower()
+        if diff_lower == "easy":
+            actual_xp = 10
+        elif diff_lower == "medium":
+            actual_xp = 20
+        elif diff_lower == "hard":
+            actual_xp = 30
+    
+    new_total_xp = stats.get("total_xp", 0) + actual_xp
     new_level = (new_total_xp // 500) + 1
     
-    # Update streak
-    last_practice = stats.get("last_practice_date")
+    # 4. Streak Calculation
+    # A day qualifies for streak only when >= 10 distinct words have been completed
     current_streak = stats.get("streak", 0)
+    streak_qualified_today = stats.get("streak_qualified_today", False)
     
-    if last_practice:
-        if hasattr(last_practice, 'date'):
-            last_date = last_practice.date()
-        else:
-            last_date = last_practice
-        
-        days_diff = (today - last_date).days
-        
-        if days_diff == 0:
-            # Same day, streak unchanged
-            new_streak = current_streak
-        elif days_diff == 1:
-            # Consecutive day, increment streak
-            new_streak = current_streak + 1
-        else:
-            # Streak broken
-            new_streak = 1
-    else:
-        new_streak = 1
+    # Check if this new attempt crosses the 10 distinct words threshold
+    qualifies_now = len(today_distinct_words) >= 10
     
-    # Update session counts
+    if last_practice_date_str != today_str:
+        # It's a new day: check consecutive day progression
+        streak_qualified_today = False
+        if last_practice_date_str:
+            try:
+                last_date = datetime.strptime(last_practice_date_str, "%Y-%m-%d").date()
+                days_diff = (now.date() - last_date).days
+                if days_diff > 1:
+                    current_streak = 0  # Streak broken
+            except Exception:
+                pass
+    
+    if qualifies_now and not streak_qualified_today:
+        current_streak += 1
+        streak_qualified_today = True
+    
+    # 5. Session and aggregate counts
     if mode == "pronunciation":
         stats["pronunciation_sessions"] = stats.get("pronunciation_sessions", 0) + 1
     elif mode == "spelling":
         stats["spelling_sessions"] = stats.get("spelling_sessions", 0) + 1
     
-    # Update stats
     stats["total_xp"] = new_total_xp
     stats["level"] = new_level
-    stats["streak"] = new_streak
+    stats["streak"] = current_streak
     stats["last_practice_date"] = now
+    stats["last_practice_date_str"] = today_str
+    stats["today_distinct_words"] = today_distinct_words
+    stats["streak_qualified_today"] = streak_qualified_today
     
-    # Check for new badges
+    # Track attempt ID for idempotency (capped at last 500)
+    if attempt_id:
+        processed_attempts.append(attempt_id)
+        if len(processed_attempts) > 500:
+            processed_attempts = processed_attempts[-500:]
+    
+    # 6. Check for new badges
     badges = user_data.get("badges", [])
     new_badges = check_for_badges(stats, badges)
     
     user_ref.update({
         "stats": stats,
         "badges": new_badges,
+        "processed_attempts": processed_attempts,
         "updated_at": now,
     })
     
     return {
         "total_xp": new_total_xp,
         "level": new_level,
-        "streak": new_streak,
+        "streak": current_streak,
         "badges": new_badges,
-        "xp_earned": xp_earned,
+        "xp_earned": actual_xp,
+        "distinct_words_today": len(today_distinct_words),
     }
 
 

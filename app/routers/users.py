@@ -114,11 +114,17 @@ async def update_stats(
     
     - **xp_earned**: XP earned in this session (0-100)
     - **mode**: "pronunciation" or "spelling"
+    - **word**: optional word practiced for distinct-word streak tracking
+    - **difficulty**: optional difficulty (Easy=10, Medium=20, Hard=30)
+    - **attempt_id**: optional unique attempt ID for idempotent submissions
     """
     result = update_user_stats(
         firebase_uid=x_firebase_uid,
         xp_earned=request.xp_earned,
-        mode=request.mode
+        mode=request.mode,
+        word=request.word,
+        difficulty=request.difficulty,
+        attempt_id=request.attempt_id
     )
     
     if "error" in result:
@@ -132,7 +138,8 @@ async def update_stats(
         level=result["level"],
         streak=result["streak"],
         xp_earned=result["xp_earned"],
-        badges=result["badges"]
+        badges=result["badges"],
+        distinct_words_today=result.get("distinct_words_today")
     )
 
 
