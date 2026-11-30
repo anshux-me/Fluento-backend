@@ -36,11 +36,19 @@ class Settings(BaseSettings):
         str(BASE_DIR / "firebase-credentials.json")
     )
     
-    # Whisper settings
+    # Whisper settings (Legacy local Whisper)
     WHISPER_MODEL: str = os.getenv("WHISPER_MODEL", "base")
     
-    # TTS settings
+    # TTS settings (Legacy local TTS)
     TTS_MODEL: str = os.getenv("TTS_MODEL", "tts_models/en/ljspeech/tacotron2-DDC")
+    
+    # Groq Cloud Settings
+    GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
+    GROQ_STT_MODEL: str = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+    GROQ_TTS_MODEL: str = os.getenv("GROQ_TTS_MODEL", "canopylabs/orpheus-v1-english")
+    GROQ_TTS_VOICE: str = os.getenv("GROQ_TTS_VOICE", "en-US-Standard-A")
+    GROQ_REQUEST_TIMEOUT_SECONDS: float = float(os.getenv("GROQ_REQUEST_TIMEOUT_SECONDS", "10.0"))
+    GROQ_MAX_RETRIES: int = int(os.getenv("GROQ_MAX_RETRIES", "2"))
     
     # Audio constraints
     MAX_AUDIO_DURATION_SECONDS: int = 5

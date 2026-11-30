@@ -1,7 +1,7 @@
-# LinguaAI Backend Dockerfile
-# Using bullseye for FFmpeg 4.x compatibility with PyAV
+# Fluento Backend Dockerfile
+# Lean image optimized for cloud Groq STT/TTS inference and phonemizer scoring
 
-FROM python:3.11-slim-bullseye as base
+FROM python:3.11-slim-bookworm as base
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -9,26 +9,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Install system dependencies
+# Install runtime system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    # For audio processing
     ffmpeg \
     libsndfile1 \
-    # For phonemizer (espeak)
     espeak-ng \
-    # Build tools (required for faster-whisper/PyAV)
-    build-essential \
-    git \
-    pkg-config \
-    # FFmpeg dev libraries (required for PyAV)
-    libavformat-dev \
-    libavcodec-dev \
-    libavdevice-dev \
-    libavutil-dev \
-    libavfilter-dev \
-    libswscale-dev \
-    libswresample-dev \
-    # Cleanup
     && rm -rf /var/lib/apt/lists/*
 
 # Create app user
@@ -44,7 +29,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY --chown=app:app . .
 
 # Create data directories
-RUN mkdir -p /app/data/audio_cache /app/data/models && \
+RUN mkdir -p /app/data/audio_cache && \
     chown -R app:app /app/data
 
 # Switch to non-root user
@@ -54,7 +39,7 @@ USER app
 EXPOSE 8000
 
 # Health check
-HEALTHCHECK --interval=30s --timeout=30s --start-period=60s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=30s --start-period=20s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
 
 # Run the application
