@@ -32,12 +32,14 @@ class WordService:
         if words_file is None:
             words_file = settings.DATA_DIR / "words.json"
         
-        # Also check for wordnet_full.json
+        # Also check for wordnet_full.json in the application root
         if not words_file.exists():
-            words_file = settings.BASE_DIR.parent / "wordnet_full.json"
+            words_file = settings.BASE_DIR / "wordnet_full.json"
         
         if not words_file.exists():
-            print(f"Warning: Words file not found at {words_file}")
+            if self._load_words_from_firestore():
+                return
+            print(f"Warning: Words file not found at {words_file} and Firestore dataset unavailable")
             # Create some sample words for testing
             self._create_sample_words()
             self._loaded = True
@@ -57,6 +59,53 @@ class WordService:
             print(f"  {diff}: {len(words)} words")
         
         self._loaded = True
+
+    def _load_words_from_firestore(self) -> bool:
+        """Load words from Firestore collections (words_easy, words_medium, words_hard, or words)."""
+        try:
+            from app.database import get_db
+            db = get_db()
+            if db is None:
+                print("Firestore client unavailable (db is None); cannot load words from Firestore")
+                return False
+
+            loaded_words: List[dict] = []
+            by_diff: dict = {"easy": [], "medium": [], "hard": []}
+
+            for difficulty in ("easy", "medium", "hard"):
+                collection_name = f"words_{difficulty}"
+                docs = list(db.collection(collection_name).stream())
+                print(f"Firestore collection '{collection_name}': loaded {len(docs)} documents")
+                for doc in docs:
+                    word_data = doc.to_dict()
+                    if word_data:
+                        loaded_words.append(word_data)
+                        by_diff[difficulty].append(word_data)
+
+            if not loaded_words:
+                docs = list(db.collection("words").stream())
+                print(f"Firestore collection 'words': loaded {len(docs)} documents")
+                for doc in docs:
+                    word_data = doc.to_dict()
+                    if word_data:
+                        loaded_words.append(word_data)
+                        diff = word_data.get("difficulty", "Medium").lower()
+                        if diff in by_diff:
+                            by_diff[diff].append(word_data)
+
+            if not loaded_words:
+                return False
+
+            self.words = loaded_words
+            self.words_by_difficulty = by_diff
+            print(f"Loaded {len(self.words)} total words from Firestore")
+            self._loaded = True
+            return True
+        except Exception as e:
+            import traceback
+            print(f"Warning: Could not load words from Firestore: {e}")
+            print(traceback.format_exc())
+            return False
     
     def _create_sample_words(self):
         """Create sample words for testing if dataset is missing."""

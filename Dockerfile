@@ -1,7 +1,7 @@
 # Fluento Backend Dockerfile
 # Lean image optimized for cloud Groq STT/TTS inference and phonemizer scoring
 
-FROM python:3.11-slim-bookworm as base
+FROM python:3.11-slim-bookworm AS base
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \

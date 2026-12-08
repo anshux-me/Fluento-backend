@@ -8,6 +8,8 @@ An AI-powered language learning API with:
 - Firestore database
 """
 
+import os
+import traceback
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -34,25 +36,31 @@ async def lifespan(app: FastAPI):
     
     # Initialize Firebase
     print("\n[1/4] Initializing Firebase...")
-    init_firebase()
+    try:
+        init_firebase()
+    except Exception as e:
+        print(f"Warning: Firebase initialization error: {e}")
+        print(traceback.format_exc())
     
     # Load word dataset
     print("\n[2/4] Loading word dataset...")
     word_service.load_words()
     
-    # Load Whisper model
-    print("\n[3/4] Loading Whisper model...")
-    try:
-        whisper_service.load_model()
-    except Exception as e:
-        print(f"Warning: Could not load Whisper model: {e}")
+    # Startup Groq diagnostics (no secret values logged)
+    print("\n[3/4] Checking Groq STT/TTS configuration...")
+    print(
+        "Groq env diagnostics: "
+        f"GROQ_API_KEY_SET={bool(os.getenv('GROQ_API_KEY'))}, "
+        f"GROQ_STT_MODEL={os.getenv('GROQ_STT_MODEL')}, "
+        f"GROQ_TTS_MODEL={os.getenv('GROQ_TTS_MODEL')}, "
+        f"GROQ_TTS_VOICE={os.getenv('GROQ_TTS_VOICE')}"
+    )
+    if not (settings.GROQ_API_KEY and settings.GROQ_STT_MODEL):
+        print("Warning: Groq STT not configured (missing GROQ_API_KEY or GROQ_STT_MODEL)")
     
-    # Load TTS model
-    print("\n[4/4] Loading TTS model...")
-    try:
-        tts_service.load_model()
-    except Exception as e:
-        print(f"Warning: Could not load TTS model: {e}")
+    print("\n[4/4] Checking Groq TTS readiness...")
+    if not (settings.GROQ_API_KEY and settings.GROQ_TTS_MODEL and settings.GROQ_TTS_VOICE):
+        print("Warning: Groq TTS not configured (missing GROQ_API_KEY, GROQ_TTS_MODEL, or GROQ_TTS_VOICE)")
     
     print("\n" + "=" * 50)
     print("Fluento Backend Ready!")
@@ -104,12 +112,15 @@ async def root():
 @app.get("/health")
 async def health():
     """Detailed health check."""
+    groq_stt_ready = bool(settings.GROQ_API_KEY and settings.GROQ_STT_MODEL)
+    groq_tts_ready = bool(settings.GROQ_API_KEY and settings.GROQ_TTS_MODEL and settings.GROQ_TTS_VOICE)
     return {
         "status": "healthy",
         "services": {
             "words": word_service._loaded,
-            "whisper": whisper_service._loaded,
-            "tts": tts_service._loaded,
+            "stt": groq_stt_ready,
+            "tts": groq_tts_ready,
+            "whisper": groq_stt_ready,
         },
         "word_count": word_service.get_word_count()
     }
