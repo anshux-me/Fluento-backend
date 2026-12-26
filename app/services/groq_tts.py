@@ -5,9 +5,11 @@ Groq TTS Service with async non-blocking HTTP and single-flight lock deduplicati
 import asyncio
 import base64
 import time
+from contextlib import asynccontextmanager
 from typing import Optional, Tuple, Dict
 import httpx
 from app.config import settings
+from app.services.groq_client import get_shared_http_client
 
 
 class GroqTTSError(Exception):
@@ -33,24 +35,51 @@ class GroqTTSService:
         self._model = model or settings.GROQ_TTS_MODEL
         self._voice = voice or settings.GROQ_TTS_VOICE
         self._client = http_client
-        # In-memory single-flight lock map to deduplicate concurrent cache misses
-        self._flight_locks: Dict[str, asyncio.Lock] = {}
+        self._owns_client = http_client is not None
+        # Ref-counted single-flight lock map: entries are evicted when waiters reach 0
+        self._flight_locks: Dict[str, Tuple[asyncio.Lock, int]] = {}
         self._global_lock = asyncio.Lock()
 
     def _get_client(self) -> httpx.AsyncClient:
-        if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(
-                timeout=httpx.Timeout(settings.GROQ_REQUEST_TIMEOUT_SECONDS, connect=5.0),
-                limits=httpx.Limits(max_keepalive_connections=20, max_connections=50),
-            )
-        return self._client
+        if self._client is not None and not self._client.is_closed:
+            return self._client
+        # Reuse the shared pooled HTTP client from groq_client to avoid duplicate pools
+        return get_shared_http_client()
 
     async def get_lock_for_word(self, word_key: str) -> asyncio.Lock:
-        """Get or create an asyncio.Lock for a specific word key."""
+        """Get or create an asyncio.Lock for a specific word key (prefer acquire_flight_lock)."""
         async with self._global_lock:
-            if word_key not in self._flight_locks:
-                self._flight_locks[word_key] = asyncio.Lock()
-            return self._flight_locks[word_key]
+            entry = self._flight_locks.get(word_key)
+            if entry is None:
+                lock = asyncio.Lock()
+                self._flight_locks[word_key] = (lock, 1)
+                return lock
+            return entry[0]
+
+    @asynccontextmanager
+    async def acquire_flight_lock(self, word_key: str):
+        """Acquire a per-word lock and remove it from memory once no coroutines hold/wait on it."""
+        async with self._global_lock:
+            entry = self._flight_locks.get(word_key)
+            if entry is None:
+                lock = asyncio.Lock()
+                self._flight_locks[word_key] = (lock, 1)
+            else:
+                lock, count = entry
+                self._flight_locks[word_key] = (lock, count + 1)
+
+        try:
+            async with lock:
+                yield
+        finally:
+            async with self._global_lock:
+                current = self._flight_locks.get(word_key)
+                if current is not None:
+                    cur_lock, count = current
+                    if count <= 1:
+                        self._flight_locks.pop(word_key, None)
+                    else:
+                        self._flight_locks[word_key] = (cur_lock, count - 1)
 
     async def generate_speech_bytes(
         self,
@@ -142,8 +171,8 @@ class GroqTTSService:
         return base64_str, duration
 
     async def close(self):
-        """Close underlying HTTP client."""
-        if self._client is not None and not self._client.is_closed:
+        """Close owned HTTP client (shared pool is closed by close_groq_client)."""
+        if self._owns_client and self._client is not None and not self._client.is_closed:
             await self._client.aclose()
 
 

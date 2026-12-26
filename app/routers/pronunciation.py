@@ -5,6 +5,7 @@ and phoneme comparison for pronunciation scoring.
 Zero user audio bytes are persisted to disk.
 """
 
+import asyncio
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form
 from app.models.schemas import PronunciationEvaluateResponse
 from app.services.groq_stt import groq_stt_service, GroqSTTError
@@ -88,10 +89,11 @@ async def evaluate_pronunciation(
         )
 
     try:
-        # Calculate score using phonemizer and Levenshtein comparison
-        result = scoring_service.calculate_pronunciation_score(
+        # Calculate score off the event loop (lazy phonemizer init + CPU work)
+        result = await asyncio.to_thread(
+            scoring_service.calculate_pronunciation_score,
             recognized_text=recognized_text,
-            target_word=target_clean
+            target_word=target_clean,
         )
         
         return PronunciationEvaluateResponse(

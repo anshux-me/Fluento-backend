@@ -2,6 +2,7 @@
 Users router for managing user profiles and stats.
 """
 
+import asyncio
 from fastapi import APIRouter, HTTPException, Header
 from typing import Optional
 from app.models.schemas import (
@@ -28,10 +29,11 @@ async def sync_user(request: UserCreateRequest):
     Sync or create a user from Firebase Auth.
     Called after successful Firebase login.
     """
-    user = get_or_create_user(
+    user = await asyncio.to_thread(
+        get_or_create_user,
         firebase_uid=request.firebase_uid,
         email=request.email,
-        display_name=request.display_name
+        display_name=request.display_name,
     )
     
     if not user:
@@ -49,7 +51,7 @@ async def get_profile(x_firebase_uid: str = Header(..., description="Firebase UI
     Get user profile with stats and badges.
     Requires Firebase UID in header.
     """
-    user = get_user(x_firebase_uid)
+    user = await asyncio.to_thread(get_user, x_firebase_uid)
     
     if not user:
         raise HTTPException(
@@ -82,7 +84,7 @@ async def get_stats(x_firebase_uid: str = Header(..., description="Firebase UID"
     Get user stats only.
     Requires Firebase UID in header.
     """
-    user = get_user(x_firebase_uid)
+    user = await asyncio.to_thread(get_user, x_firebase_uid)
     
     if not user:
         raise HTTPException(
@@ -118,13 +120,14 @@ async def update_stats(
     - **difficulty**: optional difficulty (Easy=10, Medium=20, Hard=30)
     - **attempt_id**: optional unique attempt ID for idempotent submissions
     """
-    result = update_user_stats(
+    result = await asyncio.to_thread(
+        update_user_stats,
         firebase_uid=x_firebase_uid,
         xp_earned=request.xp_earned,
         mode=request.mode,
         word=request.word,
         difficulty=request.difficulty,
-        attempt_id=request.attempt_id
+        attempt_id=request.attempt_id,
     )
     
     if "error" in result:
@@ -153,15 +156,15 @@ async def log_session(
     """
     Log a practice session and update best score if applicable.
     """
-    # Update best score
-    update_best_score(x_firebase_uid, mode, score)
-    
-    # Log the session
-    log_practice_session(
-        firebase_uid=x_firebase_uid,
-        mode=mode,
-        word=word,
-        score=score
+    await asyncio.gather(
+        asyncio.to_thread(update_best_score, x_firebase_uid, mode, score),
+        asyncio.to_thread(
+            log_practice_session,
+            firebase_uid=x_firebase_uid,
+            mode=mode,
+            word=word,
+            score=score,
+        ),
     )
     
     return {"message": "Session logged successfully"}

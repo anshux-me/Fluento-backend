@@ -3,58 +3,49 @@ Scoring service for pronunciation and spelling evaluation.
 Uses phonemizer for phoneme conversion and Levenshtein distance for scoring.
 """
 
-from phonemizer import phonemize
-from phonemizer.backend import EspeakBackend
-from Levenshtein import distance as levenshtein_distance
+from functools import lru_cache
 import re
+from Levenshtein import distance as levenshtein_distance
+
+
+@lru_cache(maxsize=2048)
+def _cached_phonemize(cleaned_text: str, language: str = "en-us") -> str:
+    """Lazily import phonemizer and cache IPA conversions per (text, language)."""
+    from phonemizer import phonemize
+
+    phonemes = phonemize(
+        cleaned_text,
+        language=language,
+        backend="espeak",
+        strip=True,
+        preserve_punctuation=False,
+        with_stress=False,
+    )
+    return phonemes.strip()
 
 
 class ScoringService:
     """Service for scoring pronunciation and spelling."""
-    
-    def __init__(self):
-        self._backend = None
-    
-    def _get_backend(self):
-        """Get or create the espeak backend."""
-        if self._backend is None:
-            self._backend = EspeakBackend(
-                language="en-us",
-                preserve_punctuation=False,
-                with_stress=False
-            )
-        return self._backend
-    
+
+    def __init__(self, language: str = "en-us"):
+        self.language = language
+
     def text_to_phonemes(self, text: str) -> str:
         """
-        Convert text to phoneme representation.
-        
-        Args:
-            text: Input text
-            
-        Returns:
-            Phoneme string
+        Convert text to phoneme representation (lazy-loaded and LRU-cached).
         """
         if not text:
             return ""
-        
-        # Clean the text
-        text = text.lower().strip()
-        text = re.sub(r'[^\w\s]', '', text)
-        
+
+        cleaned = re.sub(r"[^\w\s]", "", text.lower().strip())
+        if not cleaned:
+            return ""
+
         try:
-            phonemes = phonemize(
-                text,
-                language="en-us",
-                backend="espeak",
-                strip=True,
-                preserve_punctuation=False,
-                with_stress=False
-            )
-            return phonemes.strip()
+            return _cached_phonemize(cleaned, language=self.language)
         except Exception as e:
             print(f"Error converting to phonemes: {e}")
-            return text
+            return cleaned
     
     def calculate_pronunciation_score(
         self, 

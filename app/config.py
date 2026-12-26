@@ -5,8 +5,7 @@ Uses environment variables with sensible defaults.
 
 import os
 from pathlib import Path
-from pydantic_settings import BaseSettings
-from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -35,6 +34,7 @@ class Settings(BaseSettings):
         "FIREBASE_CREDENTIALS_PATH", 
         str(BASE_DIR / "firebase-credentials.json")
     )
+    FIREBASE_STORAGE_BUCKET: str = ""
     
     # Whisper settings (Legacy local Whisper)
     WHISPER_MODEL: str = os.getenv("WHISPER_MODEL", "base")
@@ -55,9 +55,7 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_MB: int = 10
     ALLOWED_AUDIO_TYPES: list[str] = ["audio/wav", "audio/webm", "audio/mp3", "audio/mpeg", "audio/ogg"]
     
-    class Config:
-        env_file = ".env"
-        extra = "ignore"
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
 settings = Settings()

@@ -9,10 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Install runtime system dependencies
+# Install runtime system dependencies (espeak-ng required by phonemizer;
+# ffmpeg/libsndfile1 removed because Groq STT accepts raw uploaded bytes in-memory)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg \
-    libsndfile1 \
     espeak-ng \
     && rm -rf /var/lib/apt/lists/*
 

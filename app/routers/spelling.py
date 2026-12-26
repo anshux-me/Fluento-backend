@@ -50,37 +50,31 @@ async def evaluate_spelling(request: SpellingEvaluateRequest):
 @router.post("/tts")
 async def generate_tts(request: TTSGenerateRequest):
     """
-    Generate text-to-speech audio for a word.
-    
-    - **word**: The word to convert to speech
-    
-    Returns the audio file.
+    Generate text-to-speech audio for a word (Groq TTS primary, legacy fallback).
     """
-    if not request.word:
+    if not request.word or not request.word.strip():
         raise HTTPException(
             status_code=400,
             detail="Word cannot be empty"
         )
     
     try:
-        audio_path = tts_service.get_audio_path(request.word)
-        
-        if audio_path is None or not audio_path.exists():
-            raise HTTPException(
-                status_code=500,
-                detail="Failed to generate audio"
-            )
-        
-        return FileResponse(
-            path=str(audio_path),
-            media_type="audio/mpeg",
-            filename=f"{request.word}.mp3"
-        )
-        
-    except Exception as e:
+        audio_bytes, _ = await groq_tts_service.generate_speech_bytes(request.word)
+        return Response(content=audio_bytes, media_type="audio/mpeg")
+    except Exception as groq_err:
+        try:
+            audio_path = tts_service.get_audio_path(request.word)
+            if audio_path and audio_path.exists():
+                return FileResponse(
+                    path=str(audio_path),
+                    media_type="audio/mpeg",
+                    filename=f"{request.word}.mp3"
+                )
+        except Exception:
+            pass
         raise HTTPException(
             status_code=500,
-            detail=f"Error generating audio: {str(e)}"
+            detail=f"Error generating audio: {str(groq_err)}"
         )
 
 

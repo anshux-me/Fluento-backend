@@ -3,31 +3,56 @@ Firestore database integration for LinguaAI.
 Handles connection and provides helper functions for user data.
 """
 
-import firebase_admin
-from firebase_admin import credentials, firestore
+import json
+import os
 from datetime import datetime, timezone
 from typing import Optional
-import os
 
 from app.config import settings
 
 
-# Initialize Firebase Admin SDK
+# Lazy singleton Firebase Admin SDK state
 _firebase_app = None
 _db = None
+_init_attempted = False
+
+
+def has_firebase_credentials() -> bool:
+    """Return True if inline JSON credentials or a credentials file exist."""
+    return bool(os.getenv("FIREBASE_CREDENTIALS_JSON")) or os.path.exists(
+        settings.FIREBASE_CREDENTIALS_PATH
+    )
 
 
 def init_firebase():
-    """Initialize Firebase Admin SDK with credentials."""
-    global _firebase_app, _db
-    import json
-    
-    if _firebase_app is not None:
+    """Initialize Firebase Admin SDK once (lazy imports, guarded against retries)."""
+    global _firebase_app, _db, _init_attempted
+
+    if _firebase_app is not None and _db is not None:
         return _db
-    
+    if _init_attempted:
+        return _db
+
+    _init_attempted = True
+
+    if not has_firebase_credentials():
+        print("Warning: No Firebase credentials found")
+        print("Set FIREBASE_CREDENTIALS_JSON env var or provide firebase-credentials.json file")
+        print("Running in mock mode - no data will be persisted")
+        return None
+
+    import firebase_admin
+    from firebase_admin import credentials, firestore
+
+    # Reuse existing default app if already initialized elsewhere
+    if firebase_admin._apps:
+        _firebase_app = firebase_admin.get_app()
+        _db = firestore.client()
+        return _db
+
     cred = None
-    
-    # Option 1: Check for inline JSON credentials (preferred for cloud deployments)
+
+    # Option 1: Inline JSON credentials (preferred for cloud deployments)
     cred_json = os.getenv("FIREBASE_CREDENTIALS_JSON")
     if cred_json:
         try:
@@ -36,8 +61,8 @@ def init_firebase():
             print("Using inline Firebase credentials from environment variable")
         except Exception as e:
             print(f"Warning: Could not parse FIREBASE_CREDENTIALS_JSON: {e}")
-    
-    # Option 2: Check for credentials file
+
+    # Option 2: Credentials file path
     if cred is None:
         cred_path = settings.FIREBASE_CREDENTIALS_PATH
         if os.path.exists(cred_path):
@@ -46,29 +71,27 @@ def init_firebase():
                 print(f"Using Firebase credentials from file: {cred_path}")
             except Exception as e:
                 print(f"Warning: Could not load credentials file: {e}")
-    
-    # Initialize Firebase if credentials found
-    if cred:
-        try:
-            _firebase_app = firebase_admin.initialize_app(cred)
-            _db = firestore.client()
-            print("Firebase initialized successfully")
-            return _db
-        except Exception as e:
-            print(f"Warning: Could not initialize Firebase: {e}")
-            print("Running in mock mode - no data will be persisted")
-            return None
-    else:
-        print("Warning: No Firebase credentials found")
-        print("Set FIREBASE_CREDENTIALS_JSON env var or provide firebase-credentials.json file")
+
+    if cred is None:
+        print("Warning: No valid Firebase credentials found")
+        print("Running in mock mode - no data will be persisted")
+        return None
+
+    try:
+        _firebase_app = firebase_admin.initialize_app(cred)
+        _db = firestore.client()
+        print("Firebase initialized successfully")
+        return _db
+    except Exception as e:
+        print(f"Warning: Could not initialize Firebase: {e}")
         print("Running in mock mode - no data will be persisted")
         return None
 
 
 def get_db():
-    """Get Firestore database client."""
+    """Get Firestore database client, initializing at most once."""
     global _db
-    if _db is None:
+    if _db is None and not _init_attempted:
         init_firebase()
     return _db
 

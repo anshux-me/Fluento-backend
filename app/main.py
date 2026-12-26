@@ -8,7 +8,6 @@ An AI-powered language learning API with:
 - Firestore database
 """
 
-import os
 import traceback
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
@@ -17,8 +16,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import init_firebase
 from app.services.word_service import word_service
-from app.services.whisper_service import whisper_service
-from app.services.tts_service import tts_service
 from app.services.groq_client import close_groq_client
 from app.services.groq_tts import groq_tts_service
 from app.routers import words, pronunciation, spelling, users, audio
@@ -28,13 +25,13 @@ from app.routers import words, pronunciation, spelling, users, audio
 async def lifespan(app: FastAPI):
     """
     Lifespan events for startup and shutdown.
-    Load models on startup to avoid cold-start latency.
+    Keep startup fast and non-blocking: never scan full Firestore collections here.
     """
     print("=" * 50)
     print("Starting Fluento Backend...")
     print("=" * 50)
     
-    # Initialize Firebase
+    # Initialize Firebase (lazy imports, guarded against duplicate retries)
     print("\n[1/4] Initializing Firebase...")
     try:
         init_firebase()
@@ -42,18 +39,18 @@ async def lifespan(app: FastAPI):
         print(f"Warning: Firebase initialization error: {e}")
         print(traceback.format_exc())
     
-    # Load word dataset
-    print("\n[2/4] Loading word dataset...")
-    word_service.load_words()
+    # Load local word dataset only (deferred lazy load if absent)
+    print("\n[2/4] Checking local word dataset...")
+    word_service.try_load_local_words()
     
-    # Startup Groq diagnostics (no secret values logged)
+    # Startup Groq diagnostics (reads settings loaded from env/.env; no secret values logged)
     print("\n[3/4] Checking Groq STT/TTS configuration...")
     print(
         "Groq env diagnostics: "
-        f"GROQ_API_KEY_SET={bool(os.getenv('GROQ_API_KEY'))}, "
-        f"GROQ_STT_MODEL={os.getenv('GROQ_STT_MODEL')}, "
-        f"GROQ_TTS_MODEL={os.getenv('GROQ_TTS_MODEL')}, "
-        f"GROQ_TTS_VOICE={os.getenv('GROQ_TTS_VOICE')}"
+        f"GROQ_API_KEY_SET={bool(settings.GROQ_API_KEY)}, "
+        f"GROQ_STT_MODEL={settings.GROQ_STT_MODEL}, "
+        f"GROQ_TTS_MODEL={settings.GROQ_TTS_MODEL}, "
+        f"GROQ_TTS_VOICE={settings.GROQ_TTS_VOICE}"
     )
     if not (settings.GROQ_API_KEY and settings.GROQ_STT_MODEL):
         print("Warning: Groq STT not configured (missing GROQ_API_KEY or GROQ_STT_MODEL)")
@@ -70,8 +67,8 @@ async def lifespan(app: FastAPI):
     
     # Cleanup on shutdown
     print("Shutting down Fluento Backend...")
-    await close_groq_client()
     await groq_tts_service.close()
+    await close_groq_client()
 
 
 # Create FastAPI app
@@ -111,7 +108,7 @@ async def root():
 
 @app.get("/health")
 async def health():
-    """Detailed health check."""
+    """Detailed health check (never triggers database or dataset loading)."""
     groq_stt_ready = bool(settings.GROQ_API_KEY and settings.GROQ_STT_MODEL)
     groq_tts_ready = bool(settings.GROQ_API_KEY and settings.GROQ_TTS_MODEL and settings.GROQ_TTS_VOICE)
     return {
@@ -122,5 +119,5 @@ async def health():
             "tts": groq_tts_ready,
             "whisper": groq_stt_ready,
         },
-        "word_count": word_service.get_word_count()
+        "word_count": word_service.get_loaded_word_count()
     }
